@@ -18,7 +18,7 @@ Gem::Specification.new do |spec|
     Pure Ruby with no runtime dependencies. Does not wrap or replace methods.
     Supports CRuby 3.3 and later.
   DESC
-  spec.homepage = "https://github.com/YaroslavZahoruiko/adornment-core"
+  spec.homepage = "https://github.com/adornment-rb/adornment-core"
   spec.license = "MIT"
   spec.required_ruby_version = ">= 3.3"
   spec.metadata["homepage_uri"] = spec.homepage
