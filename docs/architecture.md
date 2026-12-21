@@ -2,8 +2,7 @@
 
 This guide is for contributors and authors of extensions. It explains how an annotation
 gets attached to a method and how an extension reads it back. For usage examples, start
-with the [core guide](../README.md); for other topics, see the
-[documentation index](../../docs/README.md).
+with the [core guide](../README.md).
 
 The central rule is simple: annotations describe methods; they do not wrap or execute
 them. An extension reads that description and decides what to do with it.

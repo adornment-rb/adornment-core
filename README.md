@@ -669,6 +669,8 @@ ruby benchmarks/compare.rb             # speed against the recorded baseline (RE
 ruby benchmarks/memory_compare.rb      # retained memory against the recorded baseline
 ```
 
+To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
 MIT

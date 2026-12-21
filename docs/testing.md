@@ -9,9 +9,6 @@ RUBYOPT=--yjit bundle exec rspec
 ```
 
 The last command repeats the suite with Ruby's optional just-in-time compiler enabled.
-To run every package together, use `bundle exec rake` from the repository root after
-installing each package's dependencies; see [Development](../../README.md#development).
-
 The suite checks attachment, reflection, inheritance, immutability, and the guarantee
 that annotations do not wrap method calls. README code blocks are not executed by this suite.
 
@@ -45,8 +42,6 @@ earlier checks and must not be read as new results for the current working tree.
 
 A negative control deliberately breaks a mechanism in a scratch copy and checks that
 the tests detect it. A snapshot compares generated output with a saved expected result.
-
-[Documentation index](../../docs/README.md)
 
 ## Earlier verification records
 

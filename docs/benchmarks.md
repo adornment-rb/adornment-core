@@ -1,8 +1,7 @@
 # Benchmarks
 
 Use this page to measure the cost of declaring and reading annotations. Run the commands
-from `adornment-core/` after `bundle install`. For the overall documentation, see the
-[index](../../docs/README.md).
+from `adornment-core/` after `bundle install`.
 
 Lower elapsed time and fewer allocated objects are better. YJIT is Ruby's optional
 just-in-time compiler. The dated results are measurements of specific revisions, not
