@@ -5,7 +5,7 @@
 #
 #   ruby benchmarks/memory_compare.rb             # 5 samples, YJIT off and on
 #   RECORD=1 ruby benchmarks/memory_compare.rb    # also save this run as the new baseline
-require_relative "../../benchmarks/support"
+require_relative "support"
 extend BenchmarkSupport
 
 require "fileutils"

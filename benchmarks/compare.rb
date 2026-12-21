@@ -11,7 +11,7 @@
 # table of baseline vs current to stdout and to benchmarks/results/<ruby>-<jit>.md. The baseline
 # was measured at another time, so compare it on the same machine and treat small differences
 # (a few percent, or within the spread) as noise.
-require_relative "../../benchmarks/support"
+require_relative "support"
 extend BenchmarkSupport
 
 require "digest"
