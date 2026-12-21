@@ -52,13 +52,9 @@ module Adornment
         return NONE unless start.method_defined?(name) || start.private_method_defined?(name)
 
         mod = start.instance_method(name).owner
-        entry = if mod.singleton_class?
-                  State.of(mod.attached_object)&.entry(:singleton,
-                                                       name)
-                else
-                  State.of(mod)&.entry(:instance, name)
-                end
-        entry || NONE
+        return State.of(mod.attached_object)&.entry(:singleton, name) || NONE if mod.singleton_class?
+
+        State.of(mod)&.entry(:instance, name) || NONE
       end
 
       # Whether `mod` has its own entry for `name` (modules prepended to it do not count).
@@ -117,6 +113,15 @@ module Adornment
         return annotations if type.nil? || annotations.all?(type)
 
         annotations.select { |a| a.is_a?(type) }.freeze
+      end
+
+      # Raises for a `type` filter that is neither nil nor a class or module, whether or not the
+      # method has annotations to filter.
+      # @param type [Object]
+      # @return [void]
+      # @raise [ArgumentError]
+      def check_filter!(type)
+        Utils.check_type!(type) unless type.nil? || type.is_a?(Module)
       end
 
       # Names with an entry in some ancestor (activated ones), in ancestor order.

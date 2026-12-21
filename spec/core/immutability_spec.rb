@@ -85,4 +85,11 @@ RSpec.describe "annotation immutability" do
     expect(tag.new(name: shareable).name).to equal(shareable)
     expect(Adornment.immutable_copy(shareable)).to equal(shareable)
   end
+
+  it "keeps identity comparison of a copied Set, as of a Hash" do
+    set = Set.new.compare_by_identity << +"x" << +"x"
+    copy = Adornment.immutable_copy(set)
+    expect([copy.size, copy.compare_by_identity?, copy.frozen?]).to eq([2, true, true])
+    expect(Adornment.immutable_copy({}.compare_by_identity)).to be_compare_by_identity
+  end
 end

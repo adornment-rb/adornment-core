@@ -15,7 +15,25 @@ installing each package's dependencies; see [Development](../../README.md#develo
 The suite checks attachment, reflection, inheritance, immutability, and the guarantee
 that annotations do not wrap method calls. README code blocks are not executed by this suite.
 
-## Latest local check: 2026-10-21
+## Latest local check: 2026-12-22 (version 0.1.1)
+
+On CRuby 4.0.5, arm64-darwin25:
+
+- `bundle exec rspec`: **233 examples, 0 failures**, with YJIT off and on.
+- RuboCop (`BUNDLE_WITH=tooling`): no offenses.
+- `gem build --strict`, installed into an empty `GEM_HOME` and loaded with no Bundler, `-I` or
+  `RUBYLIB`: every loaded file came from the installed gem; declaring, reflecting and
+  `verify_all!(lint: :error)` worked.
+- Negative controls: each 0.1.1 fix was reverted in place, one at a time; its spec failed
+  and the suite passed again once restored.
+- Against this tree: adornment-api 474, its shop example 124 and adornment-model 1353 examples,
+  0 failures. The umbrella was not run: it pins every part to its own version (0.1.0).
+- Benchmarks against 0.1.0: see [benchmarks](benchmarks.md#011-against-010-2026-12-22).
+
+Not run: Ruby 3.3 and 3.4 (no local images; CI runs them before publishing), README code
+blocks.
+
+## Local check: 2026-10-21
 
 The repository-wide `bundle exec rake` run passed on CRuby 4.0.5, arm64-darwin25,
 with YJIT off. This package passed **222 examples, 0 failures**. Across the repository,

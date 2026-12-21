@@ -70,8 +70,9 @@ module Adornment
     end
 
     # @param owner [Object]
-    # @return [Boolean] whether `owner` is an activated class or module (it or an ancestor used
-    #   `include Adornment[...]` or `extend Adornment::Core::Target`)
+    # @return [Boolean] whether `owner` is an activated class or module (it or a superclass used
+    #   `include Adornment[...]` or `extend Adornment::Core::Target`; including an activated module
+    #   gives reflection, not activation)
     def activated?(owner)
       Core::Attachment.activated?(owner)
     end
@@ -114,7 +115,8 @@ module Adornment
     # @!group Verification and diagnostics
 
     # Raises one aggregated error for every declaration still pending in the current fiber (and
-    # clears them), and runs the lint over the registered, reachable owners.
+    # clears them), and runs the lint over the registered, reachable owners and their subclasses
+    # (activated by inheritance: a subclass registers only when it first declares).
     #
     # @param lint [:warn, :error, false] how to run the bare-constant lint: print its diagnostics,
     #   raise them, or skip it
@@ -128,8 +130,9 @@ module Adornment
       end
 
       owners = Core::Registry.owners
+      # Linted first: a lint that raises (Prism missing) leaves the pending declarations in place.
+      diagnostics = lint ? Core::Lint.run(with_subclasses(owners)) : []
       leftovers = Core::Pending.take_all
-      diagnostics = lint ? Core::Lint.run(owners) : []
       diagnostics.each { |d| warn("adornment: #{d}") } if lint == :warn
       raise LeftoverAnnotations, leftovers unless leftovers.empty?
       raise LintError, diagnostics if lint == :error && !diagnostics.empty?
@@ -173,6 +176,19 @@ module Adornment
     # @!endgroup
 
     private
+
+    def with_subclasses(owners)
+      found = {}.compare_by_identity
+      stack = owners.dup
+      until stack.empty?
+        owner = stack.pop
+        next if found.key?(owner)
+
+        found[owner] = true
+        stack.concat(owner.subclasses) if owner.is_a?(Class)
+      end
+      found.keys
+    end
 
     def append_features(_base)
       raise ArgumentError, "include Adornment[...] (with the annotation types), not bare Adornment: " \

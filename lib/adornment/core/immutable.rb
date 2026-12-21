@@ -34,7 +34,8 @@ module Adornment
       # Copies an Array, Hash or Set whose elements may need copying.
       # @param value [Array, Hash, Set]
       # @param seen [Hash{Object => Object}] see {copy}
-      # @return [Array, Hash, Set] a frozen copy (a Hash keeps `compare_by_identity`)
+      # @return [Array, Hash, Set] a frozen copy: a plain Array, Hash or Set; a Hash or Set keeps
+      #   `compare_by_identity`, a Hash loses its `default` and `default_proc`
       def container(value, seen)
         return seen[value] if seen.key?(value)
 
@@ -46,7 +47,7 @@ module Adornment
           seen[value] = out = value.compare_by_identity? ? {}.compare_by_identity : {}
           value.each { |k, v| out[copy(k, seen)] = copy(v, seen) }
         else # Set
-          seen[value] = out = Set.new
+          seen[value] = out = value.compare_by_identity? ? Set.new.compare_by_identity : Set.new
           value.each { |v| out << copy(v, seen) }
         end
         out.freeze

@@ -31,6 +31,7 @@ module Adornment
       # @param singleton [Boolean] query the singleton method
       # @return [Array<Adornment::Annotation>] frozen, in declaration order
       def annotations_for(name, type = nil, singleton: false)
+        Core::Query.check_filter!(type) unless type.nil? # not `if type`: false is checked too
         Core::Query.annotations_for(self, name.to_sym, type, singleton)
       end
 
@@ -115,6 +116,7 @@ module Adornment
       # @param singleton [Boolean] query the singleton method
       # @return [Array<Adornment::Annotation>] frozen
       def own_annotations_for(name, type = nil, singleton: false)
+        Core::Query.check_filter!(type) unless type.nil? # not `if type`: false is checked too
         name = name.to_sym
         entry = Core::State.of(self)&.entry(singleton ? :singleton : :instance, name)
         return Core::State::NONE unless entry && Core::Query.own?(singleton ? singleton_class : self, name)
@@ -129,7 +131,9 @@ module Adornment
       # @return [Array<Symbol>] frozen
       def own_annotated_methods(singleton: false)
         side = singleton ? :singleton : :instance
-        entries = Core::State.of(self)&.entries(side) or return Core::State::NONE
+        entries = Core::State.of(self)&.entries(side)
+        return Core::State::NONE unless entries
+
         mod = singleton ? singleton_class : self
         entries.filter_map { |name, annotations| name if !annotations.empty? && Core::Query.own?(mod, name) }.freeze
       end

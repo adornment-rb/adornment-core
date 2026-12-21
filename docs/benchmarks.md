@@ -114,6 +114,29 @@ correctness runs, not benchmarks.
 
 ## History
 
+### 0.1.1 against 0.1.0 (2026-12-22)
+
+Same machine and Ruby as the baseline. The `v0.1.0` tree (unpacked with `git archive`) and the
+0.1.1 tree ran `compare.rb` one after the other, 15 processes per JIT mode each; the table
+compares their medians with each other, not with the recorded baseline, which was not
+re-recorded.
+
+| case | YJIT | 0.1.0 | 0.1.1 | objects |
+|---|---|---:|---:|---:|
+| activation (class + include Adornment[...]) | on | 58.43 µs | 9.15 µs | 79 → 82 |
+| activation (class + include Adornment[...]) | off | 9.58 µs | 9.66 µs | 80 → 82 |
+| reflection: own_annotations_for | off | 132.9 ns | 135.7 ns | 0 |
+| reflection: annotations_for (unannotated override) | on | 92.2 ns | 95.7 ns | 1 |
+| require | off | 1.80 ms | 1.77 ms | 1802 → 1864 |
+
+Every other case was within 2% (spreads 3–28%). Activation under YJIT is the only real change:
+with the 0.1.1 code but the old collision lookup put back (`respond_to?(name, true)` and
+`method(name)` on the owner), it measured 59.37 µs again. A first 0.1.1 draft that called the
+`type` filter check on every reflection read cost `own_annotations_for` 10% and `annotations_for`
+4–5% without YJIT; checking only a non-nil `type` brought both back to the figures above.
+Retained memory (`memory_compare.rb`, 5 processes) was the same in every phase except `require`
+(34 → 35 KB).
+
 ### Module functions instead of `class << self` (2026-10-21)
 
 Reflection under YJIT measured 1.07–1.13x the baseline in `compare.rb`. A focused A/B (Ruby 4.0.5,

@@ -1,7 +1,7 @@
 PATH
   remote: .
   specs:
-    adornment-core (0.1.0)
+    adornment-core (0.1.1)
 
 GEM
   remote: https://rubygems.org/
@@ -63,7 +63,7 @@ DEPENDENCIES
   rubocop (~> 1.90)
 
 CHECKSUMS
-  adornment-core (0.1.0)
+  adornment-core (0.1.1)
   ast (2.4.3) sha256=954615157c1d6a382bc27d690d973195e79db7f55e9765ac7c481c60bdb4d383
   diff-lcs (1.6.2) sha256=9ae0d2cba7d4df3075fe8cd8602a8604993efc0dfa934cff568969efb1909962
   json (3.1.0) sha256=3ce7ccf8fde58960177a3a756c31f292a4c1e1dedee884547096a5b0604e3bd8

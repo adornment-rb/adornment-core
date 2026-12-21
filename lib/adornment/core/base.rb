@@ -71,17 +71,20 @@ module Adornment
       # @param types [Array<Class>] method annotation types
       # @param aliases [Hash{Symbol => Class}] declaration method name => type
       # @return [nil]
-      # @raise [ArgumentError] for anonymous types without an alias, non-annotation types, or a
+      # @raise [ArgumentError] for anonymous types without an alias, non-annotation types, two
+      #   types given one name (in this call, or this one and an earlier one on this owner), or a
       #   name that collides with a singleton method not defined by Adornment
       def use_annotations(*types, **aliases)
-        named = types.to_h { |t| [Core::Utils.declaration_name(t), t] }.merge(aliases.transform_keys(&:to_sym))
-        named.each_value { |type| Core::Utils.check_type!(type) }
+        named = Core::Utils.declaration_names(types, aliases)
+        Core::Utils.check_redeclared!(self, named)
+        # The singleton class's own method table: the owner's `respond_to?` and `method` may be its own.
+        singleton = singleton_class
         named.each_key do |name|
-          next unless respond_to?(name, true) # Check for collisions with other methods
-          next if method(name).owner.is_a?(AnnotationMethods) # Check if the method is defined by Adornment
+          next unless singleton.method_defined?(name) || singleton.private_method_defined?(name)
+          next if singleton.instance_method(name).owner.is_a?(AnnotationMethods)
 
           raise ArgumentError, "#{inspect}.#{name} already exists and was not defined by Adornment; " \
-                               "rename the declaration method with an alias (#{name.to_s.downcase}_alias: Type)"
+                               "declare the type under another name (use_annotations OtherName: #{named[name].inspect})"
         end
         annotation_methods = Core::AnnotationMethods.for(self)
         named.each { |name, type| annotation_methods.add(name, type) }
@@ -94,12 +97,14 @@ module Adornment
       #
       # @param annotations [Array<Adornment::Annotation>]
       # @return [nil]
-      # @raise [ArgumentError] with no arguments, or for a type or any other non-instance
+      # @raise [ArgumentError] with no arguments, or for a type or any other non-instance (before
+      #   any of them is declared)
       # @raise [Adornment::DuplicateAnnotation] for a second non-repeatable annotation of one type
       # @raise [Adornment::LeftoverAnnotations] when another owner still has pending declarations
       def adorn(*annotations)
         raise ArgumentError, "adorn needs at least one annotation instance" if annotations.empty?
 
+        annotations.each { |annotation| Core::Attachment.check_instance!(annotation) }
         location = caller_locations(1, 1).first
         annotations.each { |annotation| Core::Attachment.declare(self, annotation, location) }
         nil

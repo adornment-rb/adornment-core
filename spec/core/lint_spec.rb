@@ -122,6 +122,37 @@ RSpec.describe "bare-constant lint" do
     expect(out.strip).to eq("[false, true]")
   end
 
+  it "lints, in verify_all!, a subclass that inherited activation and never declared anything" do
+    drain_global_leftovers!
+    load_fixture("lint_parent", <<~RUBY)
+      class Fx::LintParentOk
+        include Adornment[LintTraced]
+        LintTraced()
+        def ok = 1
+      end
+    RUBY
+    path = load_fixture("lint_child", <<~RUBY)
+      class Fx::LintChildOnly < Fx::LintParentOk
+        LintTraced
+        def index = 1
+      end
+    RUBY
+    expect(Adornment.registered_owners).not_to include(Fx::LintChildOnly)
+    expect { Adornment.verify_all!(lint: :error) }.to raise_error(Adornment::LintError, /#{Regexp.escape(path)}:2/)
+  ensure
+    Adornment.unregister(Fx::LintParentOk) if defined?(Fx::LintParentOk)
+  end
+
+  it "keeps the pending declarations when the lint itself fails" do
+    drain_global_leftovers!
+    k = Class.new { include Adornment[LintTraced] }
+    k.LintTraced
+    allow(Adornment::Core::Lint).to receive(:run).and_raise(LoadError, "no prism")
+    expect { Adornment.verify_all! }.to raise_error(LoadError)
+    expect(k.pending_adornments.size).to eq(1)
+    expect { Adornment.verify_all!(lint: false) }.to raise_error(Adornment::LeftoverAnnotations)
+  end
+
   describe "severities in verify_all!" do
     before do
       drain_global_leftovers!

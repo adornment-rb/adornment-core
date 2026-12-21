@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.1.1 (2026-12-22)
+
+### Fixed
+
+- `use_annotations` (and so `include Adornment[...]` in a subclass, or a second time) no longer
+  calls the owner's own `respond_to?` and `method` to find name collisions: an owner with a
+  class-level `method` reader (an HTTP verb) raised `ArgumentError: wrong number of arguments`.
+  It reads the singleton class's method table instead.
+- Two types that would get the same declaration method (`Adornment[Api::Get, Rpc::Get]`, an
+  alias naming a type's own name, or a second `include Adornment[Rpc::Get]` in a class that
+  already declares `Api::Get`) are an `ArgumentError`; one of them was dropped silently. A
+  subclass may still give a name another type, and a type reloaded under the same constant name
+  (Zeitwerk, a reopened class) still replaces the old one. The collision hint now reads
+  `use_annotations OtherName: Type`.
+- `adorn` checks every argument before declaring any: `adorn Traced.new, Tag` (a type by
+  mistake) raised but left `Traced` pending for the next method.
+- `annotations_for` and `own_annotations_for` reject a `type` that is not nil, a class or a
+  module, `false` included (`ArgumentError`, as `annotation` and `annotated_with` do), whether or
+  not the method has annotations; before, it was `[]` or a `TypeError` depending on the data.
+- `verify_all!` lints the subclasses of registered classes too: a subclass that inherits
+  activation registers only when it first declares, so one whose only "declaration" was the
+  bare-constant mistake was never linted. It also runs the lint before taking the pending
+  declarations, so a lint that raises (Prism missing) no longer discards them.
+- `immutable_copy` keeps `compare_by_identity` on a copied Set, as it does on a Hash: two
+  distinct equal elements were merged into one.
+- Documentation: `Adornment.activated?` is about the owner or a superclass (including an
+  activated module gives reflection, not activation); reading one method's annotations never
+  locks, but the whole-side reads and the registry do (not usable in a trap handler); a copied
+  Hash loses its `default` and `default_proc`.
+
+### Performance
+
+- Activating a class (`include Adornment[...]`) under YJIT takes about 9 µs instead of 58 µs
+  (CRuby 4.0.5, arm64), from the collision lookup above. Other cases and retained memory are
+  unchanged; see [benchmarks](docs/benchmarks.md).
+
 ## 0.1.0 (2026-10-20)
 
 First release of `adornment-core`, the annotation engine behind Adornment.

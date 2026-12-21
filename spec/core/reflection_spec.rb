@@ -131,4 +131,18 @@ RSpec.describe "reflection" do
     expect(k.annotations_for(:build, singleton: true)).to eq([SpecTypes::Meta.new(label: "s")])
     expect(k.annotations_for(:build)).to be_empty
   end
+
+  it "rejects a type filter that is not a class or module, whether or not the method is annotated" do
+    k = activated_class do
+      Tag(name: "a")
+      def tagged = 1
+      def plain = 1
+    end
+    %i[tagged plain].product([:Tag, false]).each do |name, filter|
+      message = /#{Regexp.escape(filter.inspect)} is not an annotation type/
+      expect { k.annotations_for(name, filter) }.to raise_error(ArgumentError, message)
+      expect { k.own_annotations_for(name, filter) }.to raise_error(ArgumentError, message)
+    end
+    expect(k.annotations_for(:tagged, Adornment::Annotation)).to eq([SpecTypes::Tag.new(name: "a")]) # any module filters
+  end
 end

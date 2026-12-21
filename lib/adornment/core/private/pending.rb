@@ -21,7 +21,7 @@ module Adornment
       # The fiber-local key of the table.
       KEY = :__adornment_core_pending__
       # The shared empty result.
-      NONE = [].freeze
+      NONE = State::NONE
 
       # A declaration waiting for the next method definition.
       #

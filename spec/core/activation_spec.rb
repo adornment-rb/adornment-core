@@ -80,6 +80,58 @@ RSpec.describe "activation" do
       expect { k.use_annotations(SpecTypes::Traced) }.to raise_error(ArgumentError, /already exists/)
     end
 
+    it "checks collisions without calling the owner's own respond_to? or method" do
+      k = Class.new do
+        class << self
+          attr_accessor :method # an HTTP verb, say
+        end
+        include Adornment[SpecTypes::Traced]
+      end
+      expect { Class.new(k) { include Adornment[SpecTypes::Traced] } }.not_to raise_error
+      expect { k.use_annotations(SpecTypes::Traced) }.not_to raise_error
+    end
+
+    it "rejects two types that would be declared with the same method name" do
+      first = Class.new { include Adornment::Annotation[] }
+      second = Class.new { include Adornment::Annotation[] }
+      stub_const("Fx::Api::Get", first)
+      stub_const("Fx::Rpc::Get", second)
+      expect { Class.new { include Adornment[Fx::Api::Get, Fx::Rpc::Get] } }
+        .to raise_error(ArgumentError, /Fx::Api::Get and Fx::Rpc::Get would both be declared with Get/)
+      expect { Class.new { include Adornment[Fx::Api::Get, Get: Fx::Rpc::Get] } }
+        .to raise_error(ArgumentError, /both be declared/)
+      expect { Class.new { include Adornment[Fx::Api::Get, RpcGet: Fx::Rpc::Get] } }.not_to raise_error
+    end
+
+    it "rejects a second include that gives a declared name to another type, and keeps the first" do
+      first = Class.new { include Adornment::Annotation[] }
+      second = Class.new { include Adornment::Annotation[] }
+      stub_const("Fx::Api::Get", first)
+      stub_const("Fx::Rpc::Get", second)
+      k = Class.new { include Adornment[Fx::Api::Get] }
+      expect { k.include(Adornment[Fx::Rpc::Get]) }
+        .to raise_error(ArgumentError, /\.Get already declares Fx::Api::Get, not Fx::Rpc::Get/)
+      expect { k.use_annotations(Get: Fx::Rpc::Get) }.to raise_error(ArgumentError, /already declares/)
+      k.class_eval do
+        Get()
+        def index = 1
+      end
+      expect(k.annotations_for(:index).map(&:class)).to eq([Fx::Api::Get])
+      expect { Class.new(k) { include Adornment[Fx::Rpc::Get] } }.not_to raise_error # a subclass's own choice
+    end
+
+    it "lets a reloaded type (a new class under the same constant name) replace the old one" do
+      stub_const("Fx::Reloaded", Class.new { include Adornment::Annotation[] })
+      k = Class.new { include Adornment[Fx::Reloaded] }
+      stub_const("Fx::Reloaded", Class.new { include Adornment::Annotation[] })
+      expect { k.include(Adornment[Fx::Reloaded]) }.not_to raise_error
+      k.class_eval do
+        Reloaded()
+        def index = 1
+      end
+      expect(k.annotations_for(:index).map(&:class)).to eq([Fx::Reloaded])
+    end
+
     it "allows a subclass to re-declare the same names" do
       parent = Class.new { include Adornment[SpecTypes::Traced] }
       expect { Class.new(parent) { include Adornment[SpecTypes::Traced] } }.not_to raise_error
@@ -125,6 +177,12 @@ RSpec.describe "activation" do
       k = Class.new { extend Adornment::Core::Target }
       expect { k.adorn(SpecTypes::Traced) }.to raise_error(ArgumentError)
       expect { k.adorn }.to raise_error(ArgumentError)
+    end
+
+    it "declares nothing when one of its arguments is not an instance" do
+      k = Class.new { include Adornment[] }
+      expect { k.adorn(SpecTypes::Traced.new(span: "a"), SpecTypes::Tag) }.to raise_error(ArgumentError, /not an instance/)
+      expect(k.pending_adornments).to be_empty
     end
   end
 end

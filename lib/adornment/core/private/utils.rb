@@ -16,6 +16,45 @@ module Adornment
         name.split("::").last.to_sym
       end
 
+      # @api private
+      # @param types [Array<Class>] annotation types, named after their constants
+      # @param aliases [Hash{Symbol, String => Class}] declaration method name => type
+      # @return [Hash{Symbol => Class}] declaration method name => type
+      # @raise [ArgumentError] for a non-annotation type, an anonymous one without an alias, or two
+      #   types given one name
+      def self.declaration_names(types, aliases)
+        named = {}
+        pairs = types.map { |t| [declaration_name(t), t] } + aliases.map { |name, t| [name.to_sym, t] }
+        pairs.each do |name, type|
+          check_type!(type)
+          if named.key?(name) && !named[name].equal?(type)
+            raise ArgumentError, "#{named[name].inspect} and #{type.inspect} would both be declared with #{name}; " \
+                                 "give one an alias (use_annotations OtherName: #{type.inspect})"
+          end
+          named[name] = type
+        end
+        named
+      end
+
+      # Raises when an earlier `use_annotations` on `owner` itself (a second include) gave one of
+      # these names to another type. A subclass's own names are free, and a type of the same
+      # constant name is that type reloaded (Zeitwerk, a reopened class).
+      # @api private
+      # @param owner [Module]
+      # @param named [Hash{Symbol => Class}] declaration method name => type
+      # @return [void]
+      # @raise [ArgumentError]
+      def self.check_redeclared!(owner, named)
+        declared = State.of(owner)&.annotation_methods&.types or return
+        named.each do |name, type|
+          previous = declared[name]
+          next if previous.nil? || previous.equal?(type) || (type.name && previous.name == type.name)
+
+          raise ArgumentError, "#{owner.inspect}.#{name} already declares #{previous.inspect}, not #{type.inspect}; " \
+                               "give one an alias (use_annotations OtherName: #{type.inspect})"
+        end
+      end
+
       # Raises unless `type` is a method annotation type: a class that included
       # `Adornment::Annotation[...]` (the policy module is the only way in).
       # @api private

@@ -36,7 +36,7 @@ module Adornment
 
       # Defines the method `name`, which declares `type.new(*args, **kwargs)` for the next
       # definition of the receiver. Adding the same name and type again does nothing; another type
-      # under the same name replaces the method.
+      # under the same name replaces the method ({Base#use_annotations} refuses that on one owner).
       # @param name [Symbol]
       # @param type [Class] an annotation type
       # @return [void]
