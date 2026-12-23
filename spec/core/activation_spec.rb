@@ -137,8 +137,58 @@ RSpec.describe "activation" do
       expect { Class.new(parent) { include Adornment[SpecTypes::Traced] } }.not_to raise_error
     end
 
-    it "only activates classes and modules" do
-      expect { Object.new.extend(Adornment::Core::Target) }.to raise_error(ArgumentError)
+    it "only activates classes and modules, and leaves anything else as it was" do
+      object = Object.new
+      expect { object.extend(Adornment::Core::Target) }.to raise_error(ArgumentError, /classes and modules/)
+      expect(object.singleton_class).not_to include(Adornment::Core::Target)
+      meta = Class.new.singleton_class
+      expect { meta.extend(Adornment::Core::Target) }.to raise_error(ArgumentError)
+      expect(meta.singleton_class).not_to include(Adornment::Core::Target)
+    end
+
+    it "shares one module of declaration methods between the includers of one Adornment[...]" do
+      vocabulary = Adornment[SpecTypes::Traced, Cache: SpecTypes::Cached]
+      a = Class.new { include vocabulary }
+      b = Class.new { include vocabulary }
+      expect(a.method(:Traced).owner).to equal(b.method(:Traced).owner)
+      expect(a.method(:Cache).owner).to equal(a.method(:Traced).owner)
+      a.class_eval do
+        Traced(span: "a")
+        def x = 1
+      end
+      expect(a.annotations_for(:x)).to eq([SpecTypes::Traced.new(span: "a")])
+      expect(b.pending_adornments).to be_empty
+    end
+
+    it "gives a subclass the vocabulary's type back after an ancestor took the name for another" do
+      first = Class.new { include Adornment::Annotation[] }
+      other = Class.new { include Adornment::Annotation[] }
+      vocabulary = Adornment[Mark: first]
+      parent = Class.new { include vocabulary }
+      child = Class.new(parent) { use_annotations Mark: other }
+      grandchild = Class.new(child) { include vocabulary }
+      [[parent, first], [child, other], [grandchild, first]].each do |owner, type|
+        owner.class_eval do
+          Mark()
+          def x = 1
+        end
+        expect(owner.own_annotations_for(:x).map(&:class)).to eq([type])
+      end
+    end
+
+    it "declares the vocabulary's type again after a reloaded type replaced it on the owner" do
+      stub_const("Fx::Swapped", Class.new { include Adornment::Annotation[] })
+      old_type = Fx::Swapped
+      vocabulary = Adornment[Fx::Swapped]
+      k = Class.new { include vocabulary }
+      stub_const("Fx::Swapped", Class.new { include Adornment::Annotation[] })
+      k.include(Adornment[Fx::Swapped])
+      k.include(vocabulary)
+      k.class_eval do
+        Swapped()
+        def index = 1
+      end
+      expect(k.annotations_for(:index).map(&:class)).to eq([old_type])
     end
   end
 

@@ -12,7 +12,34 @@ The last command repeats the suite with Ruby's optional just-in-time compiler en
 The suite checks attachment, reflection, inheritance, immutability, and the guarantee
 that annotations do not wrap method calls. README code blocks are not executed by this suite.
 
-## Latest local check: 2026-12-22 (version 0.1.1)
+## Latest local check: 2026-12-23 (version 0.1.2)
+
+`bundle exec rspec`: **272 examples, 0 failures** in each of these six runs.
+
+| Ruby | YJIT | where |
+|---|---|---|
+| ruby 4.0.5 (2026-05-20 revision 64336ffd0e) +PRISM [arm64-darwin25] | off and on | local (macOS) |
+| ruby 3.4.13 (2026-11-19 revision 48857d6f2e) +PRISM [aarch64-linux] | off and on | Docker `ruby:3.4` |
+| ruby 3.3.14 (2026-11-19 revision f4c37f481b) [aarch64-linux] | off and on | Docker `ruby:3.3` |
+
+On CRuby 4.0.5 only:
+
+- RuboCop (`BUNDLE_WITH=tooling`): 61 files, no offenses.
+- `gem build --strict`, installed into an empty `GEM_HOME` and loaded with no Bundler, `-I` or
+  `RUBYLIB`: every loaded file came from the installed gem; declaring, reflecting,
+  `annotated_methods` and `verify_all!(lint: :error)` worked, and Prism was not loaded.
+- Negative controls: the new specs ran against the 0.1.1 `lib/` in a scratch copy, and the
+  specs of the ended-body check against this tree without the check. The examples that expect
+  new behavior failed there; the ones that pin unchanged behavior passed on both.
+- The gems built on core, with this tree in place of the released core: adornment-model 0.2.0
+  (2212 examples) and adornment-api 0.1.0 (472 examples) as released, and their working trees
+  of this date (2712 and 456 examples): 0 failures. Both released gems accept core 0.1.2
+  (`~> 0.1`).
+- Benchmarks against 0.1.1: see [benchmarks](benchmarks.md#012-against-011-2026-12-23).
+
+Not run: the umbrella gem, the API's shop example, README code blocks.
+
+## Local check: 2026-12-22 (version 0.1.1)
 
 On CRuby 4.0.5, arm64-darwin25:
 

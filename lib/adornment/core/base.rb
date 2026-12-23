@@ -26,11 +26,13 @@ module Adornment
 
       private
 
-      # Activates the includer and defines its declaration methods.
+      # Activates the includer and gives it the declaration methods: one module, made at the
+      # first inclusion, shared by every includer.
       def included(base)
         super
         base.extend(Target)
-        base.use_annotations(*@types, **@aliases)
+        named = (@named ||= Core::Utils.declaration_names(@types, @aliases).freeze)
+        Core::AnnotationMethods.install(base, named, @methods ||= Core::AnnotationMethods.new(named))
       end
 
       def extend_object(_base)
@@ -45,24 +47,35 @@ module Adornment
     # Owner API for declaring: `extend Adornment::Core::Target`, then `use_annotations`.
     # `include Adornment[...]` does both in one line. Extending activates the owner.
     module Target
-      # Activation: the owner is registered for discovery, gets the read-only {Reflection} API,
-      # the definition hooks (once per ancestry: a subclass of an activated class inherits them)
-      # and, for a module, {Core::Propagation} to pass reflection on to its includers. The owner's
-      # state is created on first use.
+      include Reflection
+
+      # Activation: the owner is registered for discovery and gets the definition hooks (once per
+      # ancestry: a subclass of an activated class inherits them) and, for a module,
+      # {Core::Propagation} to pass reflection on to its includers. The read-only {Reflection} API
+      # comes with this module, which includes it. The owner's state is created on first use.
       # @api private
       # @param base [Module] the owner being activated
-      # @raise [ArgumentError] for a singleton class or anything that is not a class or module
       def self.extended(base)
         super
-        unless base.is_a?(Module) && !base.singleton_class?
-          raise ArgumentError, "Adornment can only activate classes and modules, not #{base.inspect}"
-        end
-
         Core::Registry.register(base) # also after an unregister
         singleton = base.singleton_class
-        base.extend(Reflection) unless singleton.include?(Reflection)
         singleton.prepend(Core::Hooks) unless singleton.include?(Core::Hooks)
         singleton.prepend(Core::Propagation) unless base.is_a?(Class) || singleton.include?(Core::Propagation)
+      end
+
+      class << self
+        private
+
+        # Refuses a singleton class and anything that is not a class or module, before Ruby
+        # extends it.
+        # @raise [ArgumentError]
+        def extend_object(base)
+          unless base.is_a?(Module) && !base.singleton_class?
+            raise ArgumentError, "Adornment can only activate classes and modules, not #{base.inspect}"
+          end
+
+          super
+        end
       end
 
       # Defines one declaration method per type, named after the last segment of the type's
@@ -75,19 +88,7 @@ module Adornment
       #   types given one name (in this call, or this one and an earlier one on this owner), or a
       #   name that collides with a singleton method not defined by Adornment
       def use_annotations(*types, **aliases)
-        named = Core::Utils.declaration_names(types, aliases)
-        Core::Utils.check_redeclared!(self, named)
-        # The singleton class's own method table: the owner's `respond_to?` and `method` may be its own.
-        singleton = singleton_class
-        named.each_key do |name|
-          next unless singleton.method_defined?(name) || singleton.private_method_defined?(name)
-          next if singleton.instance_method(name).owner.is_a?(AnnotationMethods)
-
-          raise ArgumentError, "#{inspect}.#{name} already exists and was not defined by Adornment; " \
-                               "declare the type under another name (use_annotations OtherName: #{named[name].inspect})"
-        end
-        annotation_methods = Core::AnnotationMethods.for(self)
-        named.each { |name, type| annotation_methods.add(name, type) }
+        Core::AnnotationMethods.install(self, Core::Utils.declaration_names(types, aliases).freeze)
         nil
       end
 

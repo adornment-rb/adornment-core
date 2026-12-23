@@ -22,37 +22,91 @@ module Adornment
       CREATE_LOCK = Mutex.new
       # The shared empty entry.
       NONE = [].freeze
+      # The declared names of an owner that asked for none.
+      NO_NAMES = {}.freeze
 
       # @param owner [Module]
-      # @return [State, nil] the owner's state; nil when it has none yet
+      # @return [State, nil] the state the owner holds; nil when it has none yet. Reads take it
+      #   as it is (see {adopt} for an owner that holds another owner's).
       def self.of(owner) = owner.instance_variable_get(IVAR)
 
       # @param owner [Module]
-      # @return [State] the owner's state, created on first use. Creating it registers the owner:
-      #   activation registers too, but a subclass of an activated class inherits the hooks without
-      #   being activated, and is registered when it first declares.
+      # @return [State] the owner's own state, created on first use. Creating it registers the
+      #   owner: activation registers too, but a subclass of an activated class inherits the hooks
+      #   without being activated, and is registered when it first declares.
       def self.for(owner)
-        owner.instance_variable_get(IVAR) || CREATE_LOCK.synchronize do
-          owner.instance_variable_get(IVAR) || begin
-            state = new
-            owner.instance_variable_set(IVAR, state)
-            Registry.register(owner)
-            state
-          end
+        state = owner.instance_variable_get(IVAR)
+        state && state.owner.equal?(owner) ? state : adopt(owner)
+      end
+
+      # Gives `owner` a state of its own, registered, before it is written to. An owner can hold
+      # another owner's state: `Class#dup` and `#clone` copy the instance variable by reference.
+      # Such a copy reads the original's entries (it has the original's methods) until it
+      # declares, and then starts from them. A subclass that was handed its superclass's state
+      # (a base class copying class-level variables) starts empty: an override does not inherit
+      # annotations.
+      # @param owner [Module]
+      # @return [State]
+      def self.adopt(owner)
+        CREATE_LOCK.synchronize do
+          found = owner.instance_variable_get(IVAR)
+          next found if found && found.owner.equal?(owner)
+
+          origin = found&.owner
+          state = origin && !(owner.is_a?(Class) && owner < origin) ? found.copy_for(owner) : new(owner)
+          owner.instance_variable_set(IVAR, state)
+          Registry.register(owner)
+          state
         end
       end
 
-      # @return [Mutex] guards entry writes and the creation of {#annotation_methods}
+      # @return [Module, nil] the class or module this state belongs to; nil for a duplicate
+      attr_reader :owner
+
+      # @return [Mutex] guards entry writes and {#declared}
       attr_reader :lock
 
-      # @return [AnnotationMethods, nil] the owner's declaration methods module, once created
-      attr_accessor :annotation_methods
+      # @return [Hash{Symbol => Class}] frozen; the declaration method names the owner itself
+      #   asked for (`use_annotations`, `include Adornment[...]`), with their types
+      attr_reader :declared
 
-      def initialize
+      # @param owner [Module]
+      # @param instance [Hash{Symbol => Array<Annotation>}] the instance side's entries
+      # @param singleton [Hash{Symbol => Array<Annotation>}] the singleton side's entries
+      # @param declared [Hash{Symbol => Class}] frozen
+      def initialize(owner, instance = {}, singleton = {}, declared = NO_NAMES)
+        @owner = owner
+        @lock = Mutex.new
+        @instance = instance
+        @singleton = singleton
+        @declared = declared
+      end
+
+      # A duplicate made by someone else (a base class that duplicates its class-level variables
+      # into each subclass) belongs to no owner and holds nothing: the subclass reads no
+      # annotations from it, and gets its own state when it first declares.
+      # @param _original [State]
+      def initialize_copy(_original)
+        @owner = nil
         @lock = Mutex.new
         @instance = {}
         @singleton = {}
-        @annotation_methods = nil
+        @declared = NO_NAMES
+      end
+
+      # @param owner [Module] a copy of this state's owner
+      # @return [State] a state for `owner` with the same entries and declared names (frozen
+      #   snapshots: the first write on either side copies them)
+      def copy_for(owner) = State.new(owner, entries(:instance), entries(:singleton), @declared)
+
+      # Records declaration method names the owner asked for.
+      # @param named [Hash{Symbol => Class}] frozen; declaration method name => type
+      # @return [void]
+      def declare(named)
+        @lock.synchronize do
+          # The first set is kept as it is: every includer of one `Adornment[...]` shares it.
+          @declared = @declared.empty? ? named : @declared.merge(named).freeze
+        end
       end
 
       # @param side [:instance, :singleton]

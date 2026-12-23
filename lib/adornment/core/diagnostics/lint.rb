@@ -5,10 +5,13 @@ module Adornment
     # Heuristic lint for bare annotation constants (loaded on first use).
     #
     # A line holding only `Traced` inside a class body is a constant read: it declares nothing. The
-    # lint parses source files with Prism and flags statements directly in a `class` or `module`
-    # body that consist only of a constant read or constant path whose text matches a declaration
-    # method or type registered on that owner. It evaluates nothing and cannot know intent. A
-    # `# adornment:ignore` comment on the statement's line suppresses its diagnostic.
+    # lint flags statements directly in a `class` or `module` body that consist only of a constant
+    # read or constant path whose text matches a declaration method or type registered on that
+    # owner. It evaluates nothing and cannot know intent. A `# adornment:ignore` comment on the
+    # statement's line suppresses its diagnostic.
+    #
+    # Most files have nothing to flag, so each file's text is first tested for a declaration name
+    # that ends a statement. Only a file that has one is parsed (with Prism, loaded then).
     module Lint
       # A comment on a statement's line that suppresses its diagnostic.
       IGNORE = /#\s*adornment:ignore\b/
@@ -40,18 +43,49 @@ module Adornment
 
       class << self
         # Lints the files that define `targets`: owners are mapped to their source files, Strings
-        # are file paths; every file is parsed once.
+        # are file paths; every file is read once, and parsed only when {suspect?} says it could
+        # hold a bare name.
         # @param targets [Array<Module, String>] registered owners or file paths
         # @return [Array<Diagnostic>]
-        # @raise [LoadError] when Prism cannot be loaded
+        # @raise [LoadError] when a file has to be parsed and Prism cannot be loaded
         def run(targets)
+          names = Core::AnnotationMethods.live_names
+          return [] if names.empty?
+
+          patterns = bare_name_patterns(names)
+          files = targets.flat_map { |t| t.is_a?(Module) ? files_for(t) : [File.expand_path(t.to_s)] }.uniq
+          suspects = files.select { |f| File.file?(f) && suspect?(File.binread(f), patterns) }
+          return [] if suspects.empty?
+
           load_prism
           owners = Core::Registry.owners
           by_name = owners.select(&:name).to_h { |o| [o.name, o] }
-          fallback = owners.flat_map { |o| names_for(o) }.uniq
-          files = targets.flat_map { |t| t.is_a?(Module) ? files_for(t) : [File.expand_path(t.to_s)] }.uniq
-          files.select { |f| File.file?(f) }.flat_map { |f| lint_file(f, by_name, fallback) }
+          fallback = nil # every owner's names: needed only for a body whose owner is not registered
+          suspects.flat_map do |f|
+            lint_file(f, by_name) { fallback ||= owners.flat_map { |o| names_for(o) }.uniq }
+          end
         end
+
+        # Patterns for text in which one of `names` could be a whole statement: the name where a
+        # statement starts (at the start of a line or after `;`), followed by the end of a
+        # statement (end of line, `;`, a comment, `end`). The first pattern leaves the start out:
+        # it rejects most files several times faster, and the second one decides the rest. They
+        # may match text the parser then clears (a string, a comment); they never miss a statement
+        # the lint would flag.
+        # @api private
+        # @param names [Array<String>] declaration method names and full type names
+        # @return [Array(Regexp, Regexp)] for binary strings: the quick pattern, the exact one
+        def bare_name_patterns(names)
+          name = Regexp.union(names.map(&:b))
+          ending = /[ \t\r]*(?:$|;|#|\bend\b)/n
+          [/(?:#{name})#{ending}/n, /(?:^|;)[ \t]*(?:#{name})#{ending}/n]
+        end
+
+        # @api private
+        # @param text [String] a file's bytes
+        # @param patterns [Array(Regexp, Regexp)] from {bare_name_patterns}
+        # @return [Boolean] whether the file has to be parsed
+        def suspect?(text, patterns) = text.match?(patterns[0]) && text.match?(patterns[1])
 
         # Requires Prism unless it is loaded already.
         # @api private
@@ -102,17 +136,17 @@ module Adornment
         # @api private
         # @param path [String]
         # @param by_name [Hash{String => Module}] registered owners by constant name
-        # @param fallback [Array<String>] names checked in bodies of unregistered owners
+        # @yieldreturn [Array<String>] the names checked in bodies of unregistered owners
         # @return [Array<Diagnostic>]
-        def lint_file(path, by_name, fallback)
+        def lint_file(path, by_name)
           result = Prism.parse_file(path)
           ignored = result.comments.filter_map { |c| c.location.start_line if c.location.slice.match?(IGNORE) }
           found = []
           walk(result.value, [], by_name) do |statements, owner_name, owner|
-            names = owner ? names_for(owner) : fallback
+            names = nil
             statements.each do |node|
               next unless %i[constant_read_node constant_path_node].include?(node.type)
-              next unless names.include?(node.slice)
+              next unless (names ||= owner ? names_for(owner) : yield).include?(node.slice)
               next if ignored.include?(node.location.start_line)
 
               found << Diagnostic.new(path: path, line: node.location.start_line, owner: owner_name, constant: node.slice)
@@ -134,12 +168,15 @@ module Adornment
         def walk(node, nesting, by_name, &)
           return unless node.is_a?(Prism::Node)
 
-          if %i[class_node module_node].include?(node.type)
+          case node.type
+          when :class_node, :module_node
             inner = nesting + [node.constant_path.slice]
             full = inner.join("::")
             owner = by_name[full] || by_name[node.constant_path.slice]
             yield(node.body.body, full, owner) if node.body&.type == :statements_node
             node.body&.compact_child_nodes&.each { |child| walk(child, inner, by_name, &) }
+          when :def_node
+            nil # Ruby allows no class or module inside a method body
           else
             node.compact_child_nodes.each { |child| walk(child, nesting, by_name, &) }
           end

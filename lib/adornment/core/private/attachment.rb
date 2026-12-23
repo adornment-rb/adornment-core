@@ -40,6 +40,9 @@ module Adornment
       # @raise [Adornment::DuplicateAnnotation, Adornment::LeftoverAnnotations] see {Pending.push!}
       def declare(owner, annotation, location)
         check_instance!(annotation)
+        # The freezing rule, where every declaration passes: an instance that did not come from
+        # `Type.new` (`allocate`, `dup`, `Marshal.load`, a type's own `new`) gets it here.
+        Policies.seal(annotation) unless annotation.frozen?
         Pending.push!(owner, annotation, location)
       end
 
@@ -68,10 +71,16 @@ module Adornment
       # @param name [Symbol]
       # @param side [:instance, :singleton]
       # @return [void]
+      # @raise [Adornment::LeftoverAnnotations] when the body that declared them has ended
       # @raise [Adornment::InvalidTarget] for an annotation whose type does not target `side`
       # @raise [Adornment::DefinitionError] when a validator rejects the method
       def added(owner, name, side)
         pending = Pending.take(owner)
+        # The frame above the hook is the one that adds the definition.
+        if Pending.ended?(pending, caller_locations(2, 1)&.first)
+          raise LeftoverAnnotations.new({ owner => pending }, "#{describe(owner, name, side)} was defined after " \
+                                                              "the body that declared these had ended")
+        end
         annotations = pending.map(&:annotation).freeze
         unless annotations.all? { |a| a.class.targets.include?(side) }
           wrong = annotations.reject { |a| a.class.targets.include?(side) }
