@@ -113,6 +113,47 @@ correctness runs, not benchmarks.
 
 ## History
 
+### 0.1.2 against 0.1.1 (2026-12-23)
+
+Same machine and Ruby as the baseline. The machine was busy with other work (load average 5 to
+6), and two ordinary `compare.rb` runs were unreadable: a call of a plain method, which core
+cannot affect, moved by 20%. So `suite.rb` ran as 24 pairs of fresh processes per JIT mode, the
+0.1.1 `lib/` and the 0.1.2 `lib/` in turn, the order swapped every pair. The figure is the
+median of the 24 pair ratios, 0.1.2 / 0.1.1; the two control cases put the noise at about 4%.
+The recorded baseline was not re-recorded.
+
+| case | YJIT off | YJIT on |
+|---|---:|---:|
+| definition: plain class (control) | 1.00 | 1.04 |
+| call: plain method (control) | 1.02 | 1.01 |
+| activation (class + include Adornment[...]) | 0.96 | 0.93 |
+| definition: activated, unannotated | 0.94 | 1.03 |
+| redefinition of annotated methods, unannotated | 0.94 | 1.04 |
+| declaration (repeatable, queued) | 1.01 | 1.03 |
+| declaration + definition (1000 methods/owner) | 1.08 | 1.13 |
+| declaration + definition (5000 methods/owner) | 1.14 | 1.15 |
+| reflection: `annotations_for`, `annotation`, `own_annotations_for` | 1.00–1.02 | 1.00–1.03 |
+| reflection: annotated_with (100 methods) | 1.02 | 1.06 |
+| reflection: Adornment.annotated_with (global, 3 owners) | 1.03 | 1.04 |
+| call: annotated method | 1.01 | 1.01 |
+| require | 1.14 | 1.08 |
+
+- An annotated method costs 8 to 15% more: the check that a declaration's body has not ended.
+  In a class body that is about 0.15 µs per annotated `def` (three more objects), and about
+  0.65 µs when a macro of another file defines the method.
+- `require` allocates 1,864 → 2,034 objects and took 2.60 → 2.93 ms under this load (YJIT 2.78 →
+  3.06 ms): more code.
+- Both `annotated_with` cases ask for a type that every method holds, where looking at the type
+  first saves nothing. For a type most methods do not hold, a separate measurement (500 owners
+  of 20 methods, 9 types asked) took 22 ms instead of 55 ms.
+- An unannotated definition on an activated owner is about 6% faster without YJIT and unchanged
+  with it.
+- Retained memory (`memory_compare.rb`, 5 processes, one ordinary run): `require` 35.0 → 38.2 KB;
+  200 classes x 50 annotated methods 3,116.3 → 3,126.5 KB.
+
+`suite.rb` does not cover the lint or an activation with a shared `Adornment[...]` module; the
+figures for those in the changelog come from separate measurements on the same machine.
+
 ### 0.1.1 against 0.1.0 (2026-12-22)
 
 Same machine and Ruby as the baseline. The `v0.1.0` tree (unpacked with `git archive`) and the

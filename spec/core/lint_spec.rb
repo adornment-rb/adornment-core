@@ -57,6 +57,56 @@ RSpec.describe "bare-constant lint" do
     expect(Adornment.lint(Fx::LintAlias).map(&:constant)).to eq(["Tr"])
   end
 
+  it "flags a bare name followed by a comment, a semicolon or end" do
+    load_fixture("forms", <<~RUBY)
+      class Fx::LintForms
+        include Adornment[LintTraced]
+        LintTraced # a note
+        def a = 1
+        LintTraced; def b = 1
+      end
+      class Fx::LintFormsInline; include Adornment[LintTraced]; LintTraced end
+    RUBY
+    expect(Adornment.lint(Fx::LintForms).map { |d| [d.line, d.owner] })
+      .to eq([[3, "Fx::LintForms"], [5, "Fx::LintForms"], [7, "Fx::LintFormsInline"]])
+  end
+
+  it "does not parse a file in which no declaration name ends a statement" do
+    require "prism"
+    load_fixture("clean", <<~RUBY)
+      class Fx::LintClean
+        include Adornment[LintTraced]
+        LintTraced()
+        def a = LintTraced.name
+        LintTraced span: "x"
+        def b = "LintTraced in a string"
+      end
+    RUBY
+    expect(Prism).not_to receive(:parse_file)
+    expect(Adornment.lint(Fx::LintClean)).to be_empty
+  end
+
+  it "does not load Prism while there is nothing to parse" do
+    path = File.join(@dir, "clean_process.rb")
+    File.write(path, <<~RUBY)
+      class T; include Adornment::Annotation[]; end
+      class K
+        include Adornment[T]
+        T()
+        def a = 1
+      end
+    RUBY
+    out, err, status = run_ruby(<<~RUBY)
+      require "adornment/core"
+      load #{path.inspect}
+      clean = [Adornment.lint(K).size, defined?(Prism) ? true : false]
+      File.write(#{path.inspect}, File.read(#{path.inspect}).sub("T()", "T"))
+      puts [clean, Adornment.lint(K).size, defined?(Prism) ? true : false].inspect
+    RUBY
+    expect(status).to be_success, err
+    expect(out.strip).to eq("[[0, false], 1, true]")
+  end
+
   it "ignores unrelated constants and non-void uses" do
     load_fixture("clean", <<~RUBY)
       class Fx::LintClean

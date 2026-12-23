@@ -32,7 +32,7 @@ Orders.annotations_for(:fetch) # => [#<Traced span="orders.fetch">]
 - Pure Ruby, no runtime dependencies. Prism (a default gem since Ruby 3.3) is loaded only to run
   the lint. Declarations never read source files.
 - CRuby only, Ruby >= 3.3 (see [Ruby versions](#ruby-versions) for what was actually tested).
-- Version 0.1.1 (fixes; see the [changelog](CHANGELOG.md)).
+- Version 0.1.2 (see the [changelog](CHANGELOG.md)).
 
 Core owns annotation types, declarations, attachment, reflection, verification and diagnostics.
 HTTP, operation execution, persistence, coercion and runtime type checking belong to the gems
@@ -134,6 +134,10 @@ Construction rules:
   (`Get["/x"]` → `Get("/x")`), so a misplaced bracket form fails loudly.
 - Subclasses inherit the policies. A subclass may include `Adornment::Annotation[...]` again to
   override some of them: values replace inherited ones (arrays are not concatenated).
+- "Non-repeatable" counts one exact class, while lookups by type also match its subclasses. With
+  `Get < Route` and `Post < Route`, one method may carry a `Get`, a `Post` and a `Route`;
+  `annotation(name, Route)` and `annotated_with(Route)` then return the first of them. Ask for
+  the exact type, or read all of them with `annotations_for(name, Route)`.
 
 ## Activating a class or module
 
@@ -185,6 +189,9 @@ raise unless !Object.respond_to?(:Traced) # nothing is defined globally
   `adorn Route.new(...)`) and `adorn` with any object that is not an annotation instance.
 - A declaration method `Route("/x")` is `adorn Route.new("/x")`: both record the user's line
   once, and the declaration's location travels with it until it attaches.
+- A gem or base class that activates many classes with the same types keeps one module and
+  includes it everywhere (`DECLARING = Adornment[Field, Validates]`, then `include DECLARING`):
+  the includers of one `Adornment[...]` share its declaration methods.
 
 ## Which definitions take a declaration
 
@@ -264,11 +271,21 @@ naming the owner, the annotation and where it was declared, and clear the pendin
 
 - a declaration on another owner while declarations are still pending;
 - a constant added to the owner while it has pending declarations (a nested `class Inner`,
-  `LIMIT = 10`).
+  `LIMIT = 10`);
+- a method defined for the owner from another file after the body that declared them has ended
+  (the class reopened elsewhere, `Owner.define_method` from outside). Nothing is attached.
+
+The first two do not apply while the owner's body is only waiting for a file to load. `Get "/items"`
+followed by `Output ItemOut` may autoload `ItemOut`, whose body declares on its own or adds a
+constant to the owner: the first annotation stays pending and both attach to the method. Core
+finds this out from the frame the declaration was written in, so it holds for declarations
+written directly in the body, not for those made by a macro of another file.
 
 A leftover at the end of a body is not raised there, so it never masks an exception unwinding the
-body. It stays pending until one of the above, the owner's next definition (also in a later
-reopening) or verification. `Owner.verify_adornments!` checks one owner and
+body. It stays pending until one of the above or verification. A later definition in the same
+file (the file loaded again, a second `class Owner` in it) still takes it, and so does any later
+definition when the declaration was not written directly in a class or module body (in a block,
+by a macro of another file, in evaluated text). `Owner.verify_adornments!` checks one owner and
 `Adornment.verify_all!` checks everything pending. Call it once your code is loaded, for example
 at the end of boot or in a test.
 
@@ -357,6 +374,7 @@ raise unless Child.declarations_for(:fetch).all? { |d| d.owner == Parent && !d.r
 | `annotation(name, type, singleton: false)` | the resolved method's annotation of `type`, or nil (raises for repeatable types) |
 | `find_annotation(name, type, singleton: false)` | the same, falling back to the nearest overridden method that has one (raises for repeatable types) |
 | `annotated_with(type, singleton: false)` | `{name => annotation}`, or `{name => [annotations]}` for repeatable types |
+| `annotated_methods(singleton: false)` | `{name => [annotations]}` for every annotated method, inherited ones included: one pass instead of one `annotated_with` per type |
 | `own_annotations_for(name, type = nil, singleton: false)` | only this owner's annotations |
 | `own_annotated_methods(singleton: false)` | the names this owner annotated and still defines, in first-annotation order |
 | `declarations_for(name, singleton: false)` | every `Adornment::Core::Declaration` (`annotation`, `owner`, `method_name`, `singleton`, `resolved`) along the ancestors |
@@ -532,10 +550,14 @@ raise unless Items.new.index(page: 2) == [2, 20]                    # core never
 
 ## Lint
 
-`Adornment.lint(*owners_or_paths)` parses source with Prism. It flags statements that sit directly
-in a class or module body, consist only of a constant (`Traced` or `A::Traced`), and match a
-declaration method or type registered on that owner. It evaluates nothing and cannot know intent.
-Suppress a diagnostic with `# adornment:ignore` on the same line.
+`Adornment.lint(*owners_or_paths)` flags statements that sit directly in a class or module body,
+consist only of a constant (`Traced` or `A::Traced`), and match a declaration method or type
+registered on that owner. It evaluates nothing and cannot know intent. Suppress a diagnostic
+with `# adornment:ignore` on the same line.
+
+It reads each file and parses it with Prism only when a declaration name starts and ends a
+statement there, so clean files cost a read and Prism is loaded only when something has to be
+parsed. A body that is a block (`Class.new do`, `class_eval do`) is not checked.
 
 `Adornment.verify_all!(lint: :warn)` runs it. `:warn` (the default) prints the diagnostics,
 `:error` raises `Adornment::LintError`, and `false` skips the lint.
@@ -561,8 +583,10 @@ This is the supported surface. Extension gems need nothing else, and
 **Owner API:** `Adornment::Core::Target` provides `use_annotations`, `adorn` and
 `verify_adornments!`. Activation also extends the owner with `Adornment::Core::Reflection`,
 which provides `annotations_for`, `own_annotations_for`, `annotation`, `find_annotation`,
-`annotated_with`, `own_annotated_methods`, `declarations_for` and `pending_adornments`.
-Declaration methods (`Traced(...)`) are defined per owner.
+`annotated_with`, `annotated_methods`, `own_annotated_methods`, `declarations_for` and
+`pending_adornments`.
+Declaration methods (`Traced(...)`) live in a module extended into the owner; the includers of
+one `Adornment[...]` share it.
 
 **Types:** `Adornment::Annotation[...]` defines an annotation type (included in a plain class);
 `Adornment::Annotation` is also the marker module of its instances. Every type answers
@@ -589,7 +613,8 @@ may change in any release.
 - Pending declarations are **fiber-local**, keyed by the owner (by identity); one owner at a time
   per fiber.
 - Reading one method's annotations never locks: entries are frozen Arrays. Whole-side reads
-  (`annotated_with`, `own_annotated_methods`, `Adornment.annotated_with`) get a frozen snapshot,
+  (`annotated_with`, `annotated_methods`, `own_annotated_methods`, `Adornment.annotated_with`)
+  get a frozen snapshot,
   taking the owner's lock once after a write to freeze it, and the registry
   (`Adornment.registered_owners`, discovery, `verify_all!`) is read under its lock: none of these
   can run in a signal trap handler. Writes take the owner's lock. No user code runs under it.
@@ -608,7 +633,8 @@ The rule is applied by `new` after the initializer returns, to every instance va
 covers what the initializer builds while normalizing (`@values = values.map(&:to_s)` stores a
 frozen Array of frozen Strings). Defaults written in the initializer are copied like any value;
 a frozen constant default is kept as it is. An initializer that freezes the instance itself opts
-out: the instance is then kept as it is.
+out: the instance is then kept as it is. An instance that was not built by `Type.new` (a `dup`,
+`allocate`, `Marshal.load`) gets the rule when it is declared: `adorn` freezes it.
 
 ## How it works, and what it costs
 
@@ -631,8 +657,11 @@ sorbet-runtime.
 
 1. **CRuby only.** Lock-free reads rely on GVL-atomic `Hash#[]` with Symbol keys.
 2. **A leftover at the end of a body is not reported there.** It is reported by the next
-   declaration on another owner, a constant added to the owner, or verification; until then it
-   attaches to the owner's next definition from the same fiber, also in a later reopening.
+   declaration on another owner, a constant added to the owner, a method defined for the owner
+   from another file, or verification. Until then it attaches to the owner's next definition in
+   the same file from the same fiber (the file loaded again after an error, a second
+   `class Owner` in it). A body that raises between a declaration and its `def` leaves the
+   declaration behind in the same way.
 3. **Reopening an existing nested class** (`class Inner` when `Inner` is already defined) adds no
    constant, so it does not report the outer owner's pending declarations. Declarations left in a
    fiber that finishes are dropped with it.
@@ -652,8 +681,8 @@ Declared: CRuby >= 3.3 (`required_ruby_version`). Actually tested for this relea
 | Ruby | YJIT off | YJIT on | where |
 |---|---|---|---|
 | 4.0.5 (arm64-darwin25) | full suite | full suite | local |
-| 3.4.11 (`ruby:3.4-slim`, aarch64-linux) | full suite | full suite | Docker |
-| 3.3.12 (`ruby:3.3-slim`, aarch64-linux) | full suite | full suite | Docker |
+| 3.4.13 (`ruby:3.4`, aarch64-linux) | full suite | full suite | Docker |
+| 3.3.14 (`ruby:3.3`, aarch64-linux) | full suite | full suite | Docker |
 
 See [docs/testing.md](docs/testing.md) for the exact versions, commands and results. Other
 engines raise `Adornment::UnsupportedPlatformError` on require.

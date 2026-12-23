@@ -12,6 +12,16 @@ RSpec.describe "hook dispatch" do
     expect(child.annotations_for(:fetch)).to eq([SpecTypes::Tag.new(name: "once")])
   end
 
+  it "makes no pending table in a fiber that only defines methods" do
+    k = activated_class
+    table = Fiber.new do
+      k.define_method(:x) { 1 }
+      k.define_singleton_method(:y) { 2 }
+      [Thread.current[Adornment::Core::Pending::KEY], Adornment::Core::Pending.for?(k)]
+    end.resume
+    expect(table).to eq([nil, false])
+  end
+
   it "prepends the hooks once per ancestry: a subclass inherits them" do
     parent = activated_class
     child = Class.new(parent) { include Adornment[SpecTypes::Tag] }

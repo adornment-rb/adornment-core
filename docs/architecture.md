@@ -32,9 +32,11 @@ lib/adornment/core/
   immutable.rb                           the freezing rule (Adornment.immutable_copy)
   private/                               internals
     utils.rb                             Utils: check_type!, declaration_name, render_arguments
-    annotation_methods.rb                per-owner AnnotationMethods module (the Traced(...) methods)
-    pending.rb                           fiber-local pending declarations keyed by owner (PendingDeclaration)
-    state.rb                             per-owner State, weak Registry
+    annotation_methods.rb                AnnotationMethods modules (the Traced(...) methods), shared by
+                                         the includers of one Adornment[...]
+    pending.rb                           fiber-local pending declarations keyed by owner (PendingDeclaration),
+                                         suspended and ended bodies
+    state.rb                             per-owner State (entries, declared names), weak Registry
     site.rb                              Core::Site, the argument of Annotation#validate
     attachment.rb                        writes: grant, declare, added, validate!, verify
     query.rb                             reads: Query (the lookups behind Reflection)
@@ -83,20 +85,24 @@ Per-parameter metadata is not core's: extensions keep their own value objects (s
 
 ## Declaration lifecycle
 
-1. **Declare.** `Traced(span: "x")` is a singleton method from the owner's `AnnotationMethods` module.
-   It captures `caller_locations(1, 1).first` (the user's line, once), builds the annotation with
-   `Type.new`, and calls `Attachment.declare`, the shared enqueue that `adorn` also uses with
-   its own captured location. That checks the instance (an `Annotation`, not a type or any other
-   object) and queues a `PendingDeclaration`
-   in the fiber-local `Pending` table under the owner. If another owner already has
-   pending declarations there, it raises `LeftoverAnnotations` for them and clears the table.
+1. **Declare.** `Traced(span: "x")` is a singleton method from an `AnnotationMethods` module
+   extended into the owner. It captures `caller_locations(1, 1).first` (the user's line, once),
+   builds the annotation with `Type.new`, and calls `Attachment.declare`, the shared enqueue
+   that `adorn` also uses with its own captured location. That checks the instance (an
+   `Annotation`, not a type or any other object), applies the freezing rule to it (a no-op for
+   what `Type.new` built) and queues a `PendingDeclaration` in the fiber-local `Pending` table
+   under the owner. If another owner already has pending declarations there and its body has
+   ended, it raises `LeftoverAnnotations` for them and clears the table (see
+   [Suspended bodies](#suspended-bodies)).
 2. **Define.** Ruby calls `method_added` (or `singleton_method_added`) on the owner's singleton
-   class. `Hooks` checks the fiber-local pending table for the owner; with nothing pending it
-   only calls `super`, so ordinary definitions allocate nothing.
+   class. `Hooks` reads the fiber-local pending table itself; with nothing pending it only
+   calls `super`, so ordinary definitions allocate nothing and call nothing.
 3. **Attach.** With declarations pending, every entry Ruby reports is a definition: `def`,
    copies (aliases, `module_function`) and visibility changes of inherited methods alike, since
    Ruby makes each of them an own entry of the owner. `Attachment.added` takes the owner's
-   queue (so a failure leaves nothing pending), checks `targets`, runs each annotation's
+   queue (so a failure leaves nothing pending), raises `LeftoverAnnotations` when the body that
+   declared them has ended (see [Ended bodies](#ended-bodies)), checks `targets`, runs each
+   annotation's
    `validate(site)` with one `Site` for the whole definition (the complete frozen set; no lock
    held),
    and only then replaces the method's entry with the frozen Array. A validator's StandardError
@@ -108,13 +114,70 @@ Per-parameter metadata is not core's: extensions keep their own value objects (s
    when a superclass is activated after its subclass) finds nothing pending and does nothing.
 4. **Leftovers.** Nothing is traced. Leftovers raise `LeftoverAnnotations` on a declaration for
    another owner, on `const_added` of the owner (`Hooks#const_added`), or in
-   `verify_adornments!` / `verify_all!`. A body end reports nothing, so it never masks an
-   exception unwinding the body.
+   `verify_adornments!` / `verify_all!`, unless the owner's body is suspended; and on a
+   definition from another file once the body has ended. A body end
+   reports nothing, so it never masks an exception unwinding the body.
 5. **Reflect.** Strict queries (`annotations_for`, `annotation`, `annotated_with`) ask Ruby which
    module's method runs (`instance_method(name).owner`) and return that module's entry itself (no
    copy), with no ancestor walk. `Query.each_entry` walks the ancestors and yields each own
    entry, nearest first, stopping at an undef barrier; `find_annotation` and `declarations_for`
-   use it.
+   use it. `annotated_with` reads the entries of the owners along the ancestors first and
+   resolves only the names that one of them annotates with the type; `annotated_methods` does
+   the same for every annotated name, so a reader of several types resolves each method once.
+
+## Suspended bodies
+
+"Another owner declares" and "a constant is added" stand in for "the owner's body has ended",
+and they are wrong in one case: the body is waiting for a file to load. `Get "/items"` is
+pending when Ruby evaluates the argument of `Output ItemOut`; an autoload of `ItemOut` runs its
+body, which declares on another owner, or adds a constant to this one.
+
+`Pending.suspended?` tells the two apart with what a `PendingDeclaration` already holds, the
+frame the declaration was written in. The body is suspended when that frame (same path and
+label) is on the current stack with a file's top-level frame (`<top (required)>`) above it.
+An owner declared inline (`Inner = Class.new { ... }`), a constant the body adds itself, also
+through `const_set`, and a body that returned or raised have no such frame above, or no frame
+at all, and are leftovers as before. A declaration made by a method of another file (a macro
+that calls `adorn`) records the macro's frame, which has returned, so it is never suspended.
+
+The stack is read only when a declaration finds another owner in the table, or a constant is
+added to an owner with pending declarations. The verdict is remembered on the suspended owner's
+list of declarations, so a loaded file with many declarations reads the stack once. The table
+therefore holds the declaring owner plus one owner per suspended body under it.
+
+## Ended bodies
+
+A declaration that a body left behind (it raised before its `def`, or the `def` was never
+written) waits in the table, and the owner's next definition would take it. `Pending.ended?`
+runs at attachment and uses the same fact as `suspended?`: a class or module body's frame
+leaves the stack only when the body ends.
+
+1. The frame that adds the definition (`caller_locations(2, 1)`, the body for a `def`, a C frame
+   with the body's path for `attr_reader` and `define_method`) is in the declaration's file:
+   the same body, nothing more is read. This is the whole cost for code written in the usual
+   way, about 0.15 µs for one annotated method.
+2. Another file, and the declaration was written directly in a class or module body of a real
+   file (label `<class:...>` or `<module:...>`, with an `absolute_path`; evaluated text has the
+   label and no path of its own): the declaring frame is looked for on the stack, the nearest
+   `NEAR` frames first (a macro that defines the method), then the rest. Not there: the body
+   has ended and the definition raises.
+3. Any other declaration (from a block, from a method of another file, from evaluated text) is
+   not checked: its frame returns before the definition in correct code too.
+
+A frame is known by its path and label only, so a definition in the same file passes for the
+body that ended: the file loaded again after an error, or a second `class Owner` in it.
+
+## Declaration methods
+
+An `AnnotationMethods` module is a set of declaration methods, complete when it is created and
+never changed. The methods declare on `self`, so one module serves every owner it is extended
+into. `Adornment[...]` (a `Base`) builds its module at the first inclusion and extends it into
+every includer; `use_annotations` called directly builds one per call, with the names the owner
+does not have yet. An owner can therefore have several, and the nearest one wins, as with any
+module. `AnnotationMethods.install` checks the names first (a singleton method that is not
+Adornment's, a name the owner itself gave to another type) and looks again after extending a
+shared module only when a name shadows another type's method. The names an owner asked for are
+a frozen Hash in its `State` (`declared`), shared with the `Base` until the owner adds more.
 
 ## What was taken from sorbet-runtime, and what was not
 
@@ -151,12 +214,13 @@ contract:
 
 | Structure | Lives in | Lifetime / invalidation |
 |---|---|---|
-| `State` | hidden ivar of the owner | with the owner |
+| `State` | hidden ivar of the owner; it records its owner, so an owner that holds another's (a `dup` or `clone` of a class) reads it and gets its own, starting from those entries, before the first write; a duplicate of a state belongs to nobody and is empty | with the owner |
 | entries (`{name => frozen Array}`, per side) | `State`, one Hash per side, written under the lock | replaced per name; reads of one entry are lock-free (GVL-atomic `Hash#[]`, Symbol keys) |
 | side snapshot | the same Hash, frozen in place by the first whole-side read | **the next write copies it** into a new mutable Hash; a held snapshot never changes; one Hash per side at rest |
-| pending table (`{owner => [PendingDeclaration]}`, by identity, at most one entry) | fiber-local | until consumed, verified, or reported by another owner's declaration or `const_added` |
+| pending table (`{owner => [PendingDeclaration]}`, by identity; one owner, plus one per suspended body) | fiber-local | until consumed, verified, or reported by another owner's declaration or `const_added` |
 | owner registry | `ObjectSpace::WeakMap` | weak; `unregister` removes, re-activation adds |
-| `AnnotationMethods` types | per-owner module | grows with `use_annotations` |
+| `AnnotationMethods` modules | one per `Adornment[...]`, one per direct `use_annotations` call; listed weakly for the lint | immutable; with their owners |
+| declared names (`{name => type}`) | `State`, frozen | replaced when the owner asks for more names |
 
 There is no process-global cache of reflection results or parse trees. Ancestry changes, undef,
 visibility changes and reloads can all invalidate a lookup, and no single counter tracks them all.

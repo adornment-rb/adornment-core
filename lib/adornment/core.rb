@@ -91,17 +91,18 @@ module Adornment
     def annotated_with(type, singleton: false)
       Core::Utils.check_type!(type)
       side = singleton ? :singleton : :instance
+      repeatable = type.repeatable?
       result = {}
       Core::Registry.owners.each do |owner|
-        methods = {}
+        methods = nil
         mod = singleton ? owner.singleton_class : owner
         Core::State.of(owner)&.entries(side)&.each do |name, annotations|
-          found = annotations.select { |a| a.is_a?(type) }
-          next if found.empty? || !Core::Query.own?(mod, name) # removed since
+          next unless annotations.any?(type) && Core::Query.own?(mod, name) # removed since
 
-          methods[name] = type.repeatable? ? found.freeze : found.first
+          found = annotations.select { |a| a.is_a?(type) }
+          (methods ||= {})[name] = repeatable ? found.freeze : found.first
         end
-        result[owner] = methods.freeze if methods.any?
+        result[owner] = methods.freeze if methods
       end
       result.freeze
     end

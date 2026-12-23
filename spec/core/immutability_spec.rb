@@ -7,6 +7,34 @@ RSpec.describe "annotation immutability" do
     expect(tag.new(name: 1)).to be_frozen
   end
 
+  it "applies the freezing rule to declared instances that did not come from Type.new" do
+    k = activated_class(types: [])
+    loaded = Marshal.load(Marshal.dump(SpecTypes::Tag.new(name: [+"x"])))
+    { a: tag.new(name: ["a"]).dup, b: tag.allocate, c: loaded }.each do |name, instance|
+      expect(instance).not_to be_frozen
+      k.adorn(instance)
+      k.define_method(name) { 1 }
+    end
+    expect(k.annotations_for(:a).first).to be_frozen
+    expect(k.annotations_for(:b).first).to be_frozen
+    expect(k.annotations_for(:c).first).to be_frozen
+    expect(k.annotations_for(:c).first.name).to be_frozen.and(eq(["x"]))
+    expect(k.annotations_for(:c).first.name.first).to be_frozen
+  end
+
+  it "applies the freezing rule to a type that defines its own new" do
+    loose = Class.new do
+      include Adornment::Annotation[]
+
+      def self.new(*) = allocate.tap { |o| o.instance_variable_set(:@list, [1]) }
+    end
+    k = Class.new { include Adornment[Loose: loose] }
+    k.Loose
+    k.define_method(:x) { 1 }
+    expect(k.annotations_for(:x).first).to be_frozen
+    expect(k.annotations_for(:x).first.to_h[:list]).to be_frozen
+  end
+
   it "stores deep-frozen copies of arrays without freezing the caller's objects" do
     list = [+"a"]
     ann = tag.new(name: list)

@@ -124,17 +124,75 @@ module Adornment
         Utils.check_type!(type) unless type.nil? || type.is_a?(Module)
       end
 
-      # Names with an entry in some ancestor (activated ones), in ancestor order.
+      # Every method of `owner` whose resolved method is annotated with `type`.
+      # @param owner [Module]
+      # @param type [Class] an annotation type
+      # @param singleton [Boolean]
+      # @return [Hash{Symbol => Adornment::Annotation, Array<Adornment::Annotation>}] an Array for
+      #   a repeatable type
+      def annotated_with(owner, type, singleton)
+        repeatable = type.repeatable?
+        result = {}
+        each_candidate(owner, type, singleton) do |name|
+          found = annotations_for(owner, name, type, singleton)
+          result[name] = repeatable ? found : found.first unless found.empty?
+        end
+        result
+      end
+
+      # Every method of `owner` whose resolved method has annotations, with all of them.
       # @param owner [Module]
       # @param singleton [Boolean]
-      # @return [Array<Symbol>]
-      def candidate_names(owner, singleton)
-        names = []
-        (singleton ? owner.singleton_class : owner).ancestors.each do |mod|
-          entries = mod.singleton_class? ? State.of(mod.attached_object)&.entries(:singleton) : State.of(mod)&.entries(:instance)
-          names.concat(entries.keys) if entries
+      # @return [Hash{Symbol => Array<Adornment::Annotation>}] the Arrays are the entries
+      #   themselves (frozen)
+      def annotated_methods(owner, singleton)
+        result = {}
+        each_candidate(owner, Annotation, singleton) do |name|
+          found = resolved_entry(owner, name, singleton)
+          result[name] = found unless found.empty?
         end
-        names.uniq
+        result
+      end
+
+      # Yields the names worth resolving for `type`: those with an entry, in some ancestor, that
+      # holds an annotation of the type (the resolved method's entry is one of them), in the
+      # order the names first appear along the ancestors.
+      # @param owner [Module]
+      # @param type [Class] an annotation type, or `Annotation` for every annotated name
+      # @param singleton [Boolean]
+      # @yieldparam name [Symbol]
+      # @return [void]
+      def each_candidate(owner, type, singleton)
+        sides = sides_along(singleton ? owner.singleton_class : owner, singleton)
+        if sides.size == 1 # one owner in the ancestry: its entries are in order already
+          sides.first.each { |name, annotations| yield name if annotations.any?(type) }
+        else
+          held = {} # name => whether some entry holds the type; a name keeps its first position
+          sides.each { |entries| entries.each { |name, annotations| held[name] ||= annotations.any?(type) } }
+          held.each { |name, found| yield name if found }
+        end
+      end
+
+      # @param start [Module] an owner, or its singleton class
+      # @param singleton [Boolean] whether `start` is a singleton class
+      # @return [Array<Hash{Symbol => Array<Adornment::Annotation>}>] the entries of every
+      #   ancestor that has some, nearest first
+      def sides_along(start, singleton)
+        sides = []
+        ancestors = start.ancestors
+        i = 0
+        while i < ancestors.size
+          mod = ancestors[i]
+          i += 1
+          # Only a singleton class's ancestors include singleton classes.
+          entries = if singleton && mod.singleton_class?
+                      State.of(mod.attached_object)&.entries(:singleton)
+                    else
+                      State.of(mod)&.entries(:instance)
+                    end
+          sides << entries if entries && !entries.empty?
+        end
+        sides
       end
     end
   end

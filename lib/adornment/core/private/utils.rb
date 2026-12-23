@@ -45,7 +45,7 @@ module Adornment
       # @return [void]
       # @raise [ArgumentError]
       def self.check_redeclared!(owner, named)
-        declared = State.of(owner)&.annotation_methods&.types or return
+        declared = State.of(owner)&.declared or return
         named.each do |name, type|
           previous = declared[name]
           next if previous.nil? || previous.equal?(type) || (type.name && previous.name == type.name)

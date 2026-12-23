@@ -98,14 +98,19 @@ module Adornment
       # @raise [ArgumentError] when `type` is not an annotation type
       def annotated_with(type, singleton: false)
         Core::Utils.check_type!(type)
-        result = {}
-        Core::Query.candidate_names(self, singleton).each do |name|
-          found = Core::Query.annotations_for(self, name, type, singleton)
-          next if found.empty?
+        Core::Query.annotated_with(self, type, singleton).freeze
+      end
 
-          result[name] = type.repeatable? ? found : found.first
-        end
-        result.freeze
+      # Every method whose resolved method has annotations (see {#annotations_for}), including
+      # methods inherited from ancestors, with all of them. One pass for a reader that would
+      # otherwise call {#annotated_with} once per type.
+      #
+      # @param singleton [Boolean] look at singleton methods
+      # @return [Hash{Symbol => Array<Adornment::Annotation>}] frozen, each Array in declaration
+      #   order; names in the order they first appear along the ancestors, as {#annotated_with}
+      #   lists them
+      def annotated_methods(singleton: false)
+        Core::Query.annotated_methods(self, singleton).freeze
       end
 
       # Only the annotations this class or module itself attached to `name`, while it still

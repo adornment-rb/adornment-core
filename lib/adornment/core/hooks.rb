@@ -40,7 +40,8 @@ module Adornment
 
     # Definition hooks prepended to an activated owner's singleton class (once per ancestry:
     # subclasses inherit them). A definition takes the owner's pending declarations; a definition
-    # with nothing pending does nothing, so ordinary definitions cost one fiber-local lookup.
+    # with nothing pending does nothing, so ordinary definitions cost one fiber-local lookup (read
+    # here, in the hook: no call, and no table for a fiber that never declares).
     # Like any Ruby hook, an owner's own `method_added` must call `super`.
     # @api private
     module Hooks
@@ -49,7 +50,8 @@ module Adornment
       # @return [Object] whatever the next `method_added` returns
       # @raise [Adornment::InvalidTarget, Adornment::DefinitionError] from the attachment checks
       def method_added(name)
-        Attachment.added(self, name, :instance) if Pending.for?(self)
+        pending = Thread.current[Pending::KEY]
+        Attachment.added(self, name, :instance) if pending&.key?(self)
         super
       end
 
@@ -58,7 +60,8 @@ module Adornment
       # @return [Object] whatever the next `singleton_method_added` returns
       # @raise [Adornment::InvalidTarget, Adornment::DefinitionError] from the attachment checks
       def singleton_method_added(name)
-        Attachment.added(self, name, :singleton) if Pending.for?(self)
+        pending = Thread.current[Pending::KEY]
+        Attachment.added(self, name, :singleton) if pending&.key?(self)
         super
       end
 
