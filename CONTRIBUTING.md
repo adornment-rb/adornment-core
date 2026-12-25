@@ -46,7 +46,10 @@ BUNDLE_WITH=tooling bundle exec rubocop    # fix offenses by hand, without -a
 [docs/architecture.md](docs/architecture.md) is the map. A few rules hold everywhere:
 
 - **Core never changes how a method runs**: no wrappers, no method replacement, nothing prepended
-  to the owner, no `method_added` hooks. A call to an annotated method runs no Adornment code.
+  to the owner. A call to an annotated method runs no Adornment code.
+- **Hooks run while a class is defined, never when a method is called.** `method_added`,
+  `singleton_method_added` and `const_added` are prepended to the singleton class of an activated
+  owner, nowhere else, and always call `super`.
 - **Annotations are frozen values.** Reflection returns them; nothing mutates them afterwards.
 - **No runtime dependencies.** Prism is loaded only for the lint, and declarations never read
   source files.

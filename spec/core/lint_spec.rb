@@ -72,7 +72,6 @@ RSpec.describe "bare-constant lint" do
   end
 
   it "does not parse a file in which no declaration name ends a statement" do
-    require "prism"
     load_fixture("clean", <<~RUBY)
       class Fx::LintClean
         include Adornment[LintTraced]
@@ -82,7 +81,7 @@ RSpec.describe "bare-constant lint" do
         def b = "LintTraced in a string"
       end
     RUBY
-    expect(Prism).not_to receive(:parse_file)
+    expect(Adornment::Core::Lint.prism).not_to receive(:parse_file)
     expect(Adornment.lint(Fx::LintClean)).to be_empty
   end
 
@@ -99,9 +98,10 @@ RSpec.describe "bare-constant lint" do
     out, err, status = run_ruby(<<~RUBY)
       require "adornment/core"
       load #{path.inspect}
-      clean = [Adornment.lint(K).size, defined?(Prism) ? true : false]
+      prism = -> { $LOADED_FEATURES.any?(%r{/prism/}) }
+      clean = [Adornment.lint(K).size, prism.call]
       File.write(#{path.inspect}, File.read(#{path.inspect}).sub("T()", "T"))
-      puts [clean, Adornment.lint(K).size, defined?(Prism) ? true : false].inspect
+      puts [clean, Adornment.lint(K).size, prism.call].inspect
     RUBY
     expect(status).to be_success, err
     expect(out.strip).to eq("[[0, false], 1, true]")

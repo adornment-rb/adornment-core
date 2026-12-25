@@ -4,7 +4,8 @@
 # event is in flight.
 RSpec.describe "hook dispatch fast path" do
   it "allocates nothing for unannotated definitions on an activated owner" do
-    plain = Class.new
+    # Ruby 4.1 makes an object of its own for each call of a prepended hook, even an empty one.
+    plain = Class.new { singleton_class.prepend(Module.new { def method_added(_name) = nil }) }
     activated = activated_class
     child = Class.new(activated) # inherits the hooks
     body = proc { 1 }

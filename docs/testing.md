@@ -12,7 +12,34 @@ The last command repeats the suite with Ruby's optional just-in-time compiler en
 The suite checks attachment, reflection, inheritance, immutability, and the guarantee
 that annotations do not wrap method calls. README code blocks are not executed by this suite.
 
-## Latest local check: 2026-12-23 (version 0.1.2)
+## Latest local check: 2026-12-26 (version 0.1.3)
+
+`bundle exec rspec`: **272 examples, 0 failures** in each of these ten runs. The Docker runs use the
+committed `Gemfile.lock`, frozen, as CI does.
+
+| Ruby | YJIT | where |
+|---|---|---|
+| ruby 4.0.5 (2026-05-20 revision 64336ffd0e) +PRISM [arm64-darwin25] | off and on | local (macOS) |
+| ruby 4.1.0 (2026-12-25 revision 149c31e378) +PRISM [aarch64-linux] | off and on | Docker, built from source |
+| ruby 4.0.10 (2026-11-19 revision a704b7cd95) +PRISM [aarch64-linux] | off and on | Docker `ruby:4.0` |
+| ruby 3.4.13 (2026-11-19 revision 48857d6f2e) +PRISM [aarch64-linux] | off and on | Docker `ruby:3.4` |
+| ruby 3.3.14 (2026-11-19 revision f4c37f481b) [aarch64-linux] | off and on | Docker `ruby:3.3` |
+
+4.1.0-preview2 (Docker `ruby:4.1-rc`) passes too. The lockfile names Bundler 4.0.20: 4.0.11, which it
+named before, cannot install this gem on Ruby 4.1.
+
+On CRuby 4.0.5 only:
+
+- RuboCop (`BUNDLE_WITH=tooling`): no offenses.
+- CI's installed-gem job: the built gem loads and works with no Bundler, `-I` or `RUBYLIB`.
+- The gems built on core, with this tree in place of the released core: adornment-model 0.2.3
+  (2866 examples) and adornment-api 0.1.5 (812 examples), YJIT off and on: 0 failures.
+
+Negative control: on Ruby 4.1.0 these specs on the 0.1.2 `lib/` give 12 failures, all in `lint_spec.rb`.
+
+Not run: the benchmarks, README code blocks.
+
+## Local check: 2026-12-23 (version 0.1.2)
 
 `bundle exec rspec`: **272 examples, 0 failures** in each of these six runs.
 
@@ -120,8 +147,8 @@ The gemspec declares `required_ruby_version >= 3.3`. Versions not in the table (
 
 ## CI
 
-`.github/workflows/ci.yml` (repository root) runs the suite on Ruby 3.3, 3.4 and 4.0, with YJIT on
-3.4 and 4.0. On 4.0 without YJIT it also runs RuboCop (`BUNDLE_WITH=tooling`) and checks the
+`.github/workflows/ci.yml` (repository root) runs the suite on Ruby 3.3, 3.4, 4.0 and 4.1, with YJIT on
+3.4, 4.0 and 4.1. On 4.0 without YJIT it also runs RuboCop (`BUNDLE_WITH=tooling`) and checks the
 installed gem: it builds and installs it, loads it with no Bundler, `-I` or `RUBYLIB`, checks that
 every loaded file comes from the installation, and declares, reflects and verifies (lint included)
 one annotation.

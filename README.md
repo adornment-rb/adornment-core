@@ -29,10 +29,10 @@ Orders.annotations_for(:fetch) # => [#<Traced span="orders.fetch">]
 - Annotations are frozen values you reflect on. **Core never changes how a method runs**: no
   wrappers, no method replacement, nothing prepended to the owner. A call to an annotated method
   executes no Adornment code and allocates nothing extra.
-- Pure Ruby, no runtime dependencies. Prism (a default gem since Ruby 3.3) is loaded only to run
-  the lint. Declarations never read source files.
+- Pure Ruby, no runtime dependencies. Prism (built into Ruby 4.1, a default gem of 3.3 to 4.0) is
+  loaded only to run the lint. Declarations never read source files.
 - CRuby only, Ruby >= 3.3 (see [Ruby versions](#ruby-versions) for what was actually tested).
-- Version 0.1.2 (see the [changelog](CHANGELOG.md)).
+- Version 0.1.3 (see the [changelog](CHANGELOG.md)).
 
 Core owns annotation types, declarations, attachment, reflection, verification and diagnostics.
 HTTP, operation execution, persistence, coercion and runtime type checking belong to the gems
@@ -680,7 +680,9 @@ Declared: CRuby >= 3.3 (`required_ruby_version`). Actually tested for this relea
 
 | Ruby | YJIT off | YJIT on | where |
 |---|---|---|---|
+| 4.1.0 (aarch64-linux) | full suite | full suite | Docker, built from source |
 | 4.0.5 (arm64-darwin25) | full suite | full suite | local |
+| 4.0.10 (`ruby:4.0`, aarch64-linux) | full suite | full suite | Docker |
 | 3.4.13 (`ruby:3.4`, aarch64-linux) | full suite | full suite | Docker |
 | 3.3.14 (`ruby:3.3`, aarch64-linux) | full suite | full suite | Docker |
 
