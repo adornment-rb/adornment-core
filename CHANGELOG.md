@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.3 (2026-12-26)
+
+### Fixed
+
+- Ruby 4.1: `Adornment.lint`, and `verify_all!` with it, raised `LoadError` under Bundler when a file
+  had to be parsed, because Prism is no longer a default gem there. The lint now uses the copy built
+  into Ruby (`Ruby::Prism`) where there is one, and the gem on older Rubies.
+
 ## 0.1.2 (2026-12-23)
 
 ### Added

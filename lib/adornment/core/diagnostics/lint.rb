@@ -17,8 +17,8 @@ module Adornment
       IGNORE = /#\s*adornment:ignore\b/
 
       # The LoadError message when Prism is not available.
-      PRISM_MISSING = "the adornment lint reads source with Prism: Ruby 3.3+ ships it as a default gem; " \
-                      "on other Rubies add gem \"prism\" to your Gemfile"
+      PRISM_MISSING = "the adornment lint reads source with Prism, which cannot be loaded: " \
+                      "add gem \"prism\" to your Gemfile"
 
       # One possible mistake.
       #
@@ -57,7 +57,6 @@ module Adornment
           suspects = files.select { |f| File.file?(f) && suspect?(File.binread(f), patterns) }
           return [] if suspects.empty?
 
-          load_prism
           owners = Core::Registry.owners
           by_name = owners.select(&:name).to_h { |o| [o.name, o] }
           fallback = nil # every owner's names: needed only for a body whose owner is not registered
@@ -87,14 +86,15 @@ module Adornment
         # @return [Boolean] whether the file has to be parsed
         def suspect?(text, patterns) = text.match?(patterns[0]) && text.match?(patterns[1])
 
-        # Requires Prism unless it is loaded already.
+        # The parser, loaded on first use: Ruby's own copy (Ruby 4.1 and later) or the prism gem.
         # @api private
-        # @return [void]
+        # @return [Module]
         # @raise [LoadError] with {PRISM_MISSING}
-        def load_prism
-          return if defined?(::Prism.parse_file)
+        def prism
+          return ::Ruby::Prism if defined?(::Ruby::Prism)
 
-          require "prism"
+          require "prism" unless defined?(::Prism.parse_file)
+          ::Prism
         rescue LoadError
           raise LoadError, PRISM_MISSING
         end
@@ -139,7 +139,7 @@ module Adornment
         # @yieldreturn [Array<String>] the names checked in bodies of unregistered owners
         # @return [Array<Diagnostic>]
         def lint_file(path, by_name)
-          result = Prism.parse_file(path)
+          result = prism.parse_file(path)
           ignored = result.comments.filter_map { |c| c.location.start_line if c.location.slice.match?(IGNORE) }
           found = []
           walk(result.value, [], by_name) do |statements, owner_name, owner|
@@ -166,8 +166,6 @@ module Adornment
         # @yieldparam owner [Module, nil] the registered owner of that name
         # @return [void]
         def walk(node, nesting, by_name, &)
-          return unless node.is_a?(Prism::Node)
-
           case node.type
           when :class_node, :module_node
             inner = nesting + [node.constant_path.slice]

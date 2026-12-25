@@ -20,11 +20,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ruby: ["3.3", "3.4", "4.0"]
+        ruby: ["3.3", "3.4", "4.0", "4.1"]
         yjit: [false]
         include:
           - { ruby: "3.4", yjit: true }
           - { ruby: "4.0", yjit: true }
+          - { ruby: "4.1", yjit: true }
     env:
       RUBYOPT: ${{ matrix.yjit && '--yjit' || '' }}
     steps:

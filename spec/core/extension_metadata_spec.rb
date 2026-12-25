@@ -57,7 +57,7 @@ RSpec.describe "extension metadata inside a method annotation" do
       end
       K = Class.new { include Adornment[Args] }
       K.class_eval("Args({ id: Arg.new(Integer) })\\ndef show(id: 1) = id", "(no file)")
-      puts [K.annotation(:show, Args).parameters[:id].type, defined?(Prism) ? true : false].inspect
+      puts [K.annotation(:show, Args).parameters[:id].type, $LOADED_FEATURES.any?(%r{/prism/})].inspect
     RUBY
     expect(status).to be_success, err
     expect(out.strip).to eq("[Integer, false]")
